@@ -1,0 +1,80 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: contact_messages
+    // Document ID: auto-generated
+    // Fields:
+    //   - firstName: string (required, < 100 chars)
+    //   - lastName: string (required, < 100 chars)
+    //   - email: string (required, valid email)
+    //   - company: string (optional, < 100 chars)
+    //   - message: string (required, < 2000 chars)
+    //   - createdAt: string (required, valid ISO date string)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+             (request.resource.data[field] is string &&
+              request.resource.data[field].size() >= minLen &&
+              request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidContactMessage() {
+      return hasRequiredFields(['firstName', 'lastName', 'email', 'message', 'createdAt']) &&
+             hasOnlyAllowedFields(['firstName', 'lastName', 'email', 'company', 'message', 'createdAt']) &&
+             validStringLength('firstName', 1, 100) &&
+             validStringLength('lastName', 1, 100) &&
+             isValidEmail(request.resource.data.email) &&
+             isValidOptionalString('company', 0, 100) &&
+             validStringLength('message', 1, 2000) &&
+             isValidDateString(request.resource.data.createdAt);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+    match /contact_messages/{messageId} {
+      // Allow anyone to create a contact message (no auth required)
+      allow create: if isValidContactMessage();
+      
+      // Do not allow anyone to read, update, or delete messages from the client
+      allow read, update, delete: if false;
+    }
+  }
+}
